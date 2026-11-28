@@ -90,6 +90,8 @@ jobs:
             --cpu=1
             --min-instances=0
             --max-instances=10
+          # SCHEDULER_* must match infra/cloud-scheduler.sh. overwrite would
+          # drop them on the next deploy if they were only set on the service.
           env_vars: |-
             APP_ENV=production
             LOG_LEVEL=INFO
@@ -102,6 +104,8 @@ jobs:
             FOOTBALL_DATA_API_TOKEN=${{ secrets.FOOTBALL_DATA_API_TOKEN }}
             PARSE_API_KEY=${{ secrets.PARSE_API_KEY }}
             CRON_SECRET=${{ secrets.CRON_SECRET }}
+            SCHEDULER_SERVICE_ACCOUNT=midtable-scheduler@${{ env.PROJECT_ID }}.iam.gserviceaccount.com
+            SCHEDULER_OIDC_AUDIENCE=https://midtable-api/scheduler
             INTERNAL_API_SECRET=${{ secrets.INTERNAL_API_SECRET }}
             TURNSTILE_SECRET=${{ secrets.TURNSTILE_SECRET }}
             TURNSTILE_HOSTNAMES=${{ steps.escape.outputs.turnstile_hostnames }}

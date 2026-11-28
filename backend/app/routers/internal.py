@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
 from app.db import get_db
-from app.deps import get_football_provider, require_cron_secret
+from app.deps import get_football_provider, require_cron_or_scheduler
 from app.models import League
 from app.providers.fifa_rankings import FifaRankingsError, ParseFifaRankingsProvider
 from app.providers.football_data import FootballDataProvider
@@ -27,7 +27,7 @@ router = APIRouter(tags=["internal"])
 
 @router.post(
     "/internal/sync-and-score",
-    dependencies=[Depends(require_cron_secret)],
+    dependencies=[Depends(require_cron_or_scheduler)],
 )
 def sync_and_score(
     db: Session = Depends(get_db),
@@ -80,7 +80,7 @@ def sync_and_score(
 
 @router.post(
     "/internal/draft-maintenance",
-    dependencies=[Depends(require_cron_secret)],
+    dependencies=[Depends(require_cron_or_scheduler)],
 )
 def draft_maintenance(db: Session = Depends(get_db)) -> dict:
     """Cron entrypoint: auto-open scheduled drafts and auto-pick expired clocks."""
@@ -96,7 +96,7 @@ def draft_maintenance(db: Session = Depends(get_db)) -> dict:
 
 @router.post(
     "/internal/sync-fifa-rankings",
-    dependencies=[Depends(require_cron_secret)],
+    dependencies=[Depends(require_cron_or_scheduler)],
 )
 def sync_fifa_rankings(
     db: Session = Depends(get_db),

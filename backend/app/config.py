@@ -26,6 +26,11 @@ class Settings(BaseSettings):
         "https://api.parse.bot/scraper/29ef51e4-86d0-4580-a598-4c86dfa6e5ff"
     )
     cron_secret: str = _DEV_CRON
+    # Cloud Scheduler OIDC for three /internal cron routes. Both must be set
+    # or bearer tokens are rejected. Identifiers, not secrets. See
+    # docs/cloud-scheduler.md. Empty in local dev; production deploy sets them.
+    scheduler_service_account: str = ""
+    scheduler_oidc_audience: str = ""
     internal_api_secret: str = _DEV_INTERNAL
     # Frontend hostnames allowed by Turnstile siteverify (no scheme).
     # Separators: comma, semicolon, or whitespace. Prod must not include localhost.
@@ -63,6 +68,13 @@ class Settings(BaseSettings):
             self.mailjet_api_key_public.strip()
             and self.mailjet_api_key_private.strip()
             and self.mailjet_from_email.strip()
+        )
+
+    @property
+    def scheduler_oidc_configured(self) -> bool:
+        return bool(
+            self.scheduler_service_account.strip()
+            and self.scheduler_oidc_audience.strip()
         )
 
     @property

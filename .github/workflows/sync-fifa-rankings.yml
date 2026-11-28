@@ -1,5 +1,10 @@
 # Weekly FIFA men/women ranking catalog refresh via Parse.
 # Secrets: API_URL, CRON_SECRET (same as fixture sync). PARSE_API_KEY must be on the API service.
+#
+# Cloud Scheduler is the intended schedule (docs/cloud-scheduler.md).
+# Leave this schedule block until that job is verified. Re-enabling this
+# workflow in GitHub turns the cron back on. workflow_dispatch still posts
+# X-Cron-Secret for a manual run.
 name: Sync FIFA rankings
 
 on:

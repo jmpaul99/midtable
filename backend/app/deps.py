@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
+import hmac
 import logging
 from collections.abc import Iterator
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import Depends, Header, HTTPException, status
+from fastapi import Depends, Header, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.auth.jwt import AuthenticatedUser, get_current_profile, get_current_user
+from app.auth.scheduler_oidc import verify_scheduler_oidc_token
 from app.config import Settings, get_settings
 from app.db import get_db
 from app.models import League, LeagueMember, PoolTeam, Profile, Team, TeamPool
@@ -91,12 +93,64 @@ def require_cron_secret(
     x_cron_secret: str | None = Header(default=None, alias="X-Cron-Secret"),
     settings: Settings = Depends(get_settings),
 ) -> None:
-    if not settings.cron_secret or x_cron_secret != settings.cron_secret:
+    if not _cron_secret_matches(x_cron_secret, settings.cron_secret):
         logger.warning("Rejected request with invalid cron secret")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid cron secret",
         )
+
+
+def _cron_secret_matches(provided: str | None, expected: str) -> bool:
+    if not provided or not expected:
+        return False
+    return hmac.compare_digest(provided, expected)
+
+
+def _bearer_token(authorization: str | None) -> str | None:
+    if not authorization:
+        return None
+    scheme, _, rest = authorization.partition(" ")
+    if scheme.lower() != "bearer":
+        return None
+    token = rest.strip()
+    return token or None
+
+
+def require_cron_or_scheduler(
+    request: Request,
+    x_cron_secret: str | None = Header(default=None, alias="X-Cron-Secret"),
+    authorization: str | None = Header(default=None),
+    settings: Settings = Depends(get_settings),
+) -> None:
+    """Accept the shared cron secret or a Cloud Scheduler OIDC token.
+
+    A present but wrong ``X-Cron-Secret`` does not fall through to OIDC.
+    Scheduler calls omit that header and send ``Authorization: Bearer``.
+    """
+    if _cron_secret_matches(x_cron_secret, settings.cron_secret):
+        return
+    if x_cron_secret:
+        logger.warning(
+            "Rejected request with invalid cron secret path=%s",
+            request.url.path,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid cron secret",
+        )
+    token = _bearer_token(authorization)
+    if token:
+        verify_scheduler_oidc_token(token, settings)
+        return
+    logger.warning(
+        "Rejected internal request path=%s reason=missing_credentials",
+        request.url.path,
+    )
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Invalid cron secret",
+    )
 
 
 def require_internal_secret(

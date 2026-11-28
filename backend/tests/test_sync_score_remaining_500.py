@@ -144,9 +144,9 @@ def test_sync_and_score_endpoint_returns_structured_502_on_unhandled(monkeypatch
 
     app.dependency_overrides[internal_mod.get_db] = fake_db
     app.dependency_overrides[internal_mod.get_football_provider] = lambda: MagicMock()
-    from app.deps import require_cron_secret
+    from app.deps import require_cron_or_scheduler
 
-    app.dependency_overrides[require_cron_secret] = lambda: None
+    app.dependency_overrides[require_cron_or_scheduler] = lambda: None
 
     client = TestClient(app, raise_server_exceptions=False)
     response = client.post("/internal/sync-and-score")
@@ -181,9 +181,9 @@ def test_sync_and_score_endpoint_preserves_soft_failure_502(monkeypatch):
 
     app.dependency_overrides[internal_mod.get_db] = fake_db
     app.dependency_overrides[internal_mod.get_football_provider] = lambda: MagicMock()
-    from app.deps import require_cron_secret
+    from app.deps import require_cron_or_scheduler
 
-    app.dependency_overrides[require_cron_secret] = lambda: None
+    app.dependency_overrides[require_cron_or_scheduler] = lambda: None
 
     client = TestClient(app, raise_server_exceptions=False)
     response = client.post("/internal/sync-and-score")

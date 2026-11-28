@@ -10,6 +10,7 @@ from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoin
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
+from app.auth.scheduler_oidc import SCHEDULER_HTTP_PATHS
 from app.config import get_settings
 from app.logging_config import reset_request_id, set_request_id
 
@@ -88,6 +89,11 @@ class AuthGateMiddleware(BaseHTTPMiddleware):
         if request.method == "POST" and path.startswith("/internal/"):
             if request.headers.get("x-cron-secret"):
                 return await call_next(request)
+            # Cloud Scheduler sends Authorization: Bearer and no cron header.
+            # Only the three scheduled routes accept that; job callbacks stay
+            # on X-Cron-Secret. The route dependency verifies the token.
+            if path in SCHEDULER_HTTP_PATHS and _bearer_present(request):
+                return await call_next(request)
             return JSONResponse(
                 status_code=401,
                 content={"detail": "Bearer token required"},
@@ -109,3 +115,8 @@ class AuthGateMiddleware(BaseHTTPMiddleware):
             status_code=401,
             content={"detail": "Bearer token required"},
         )
+
+
+def _bearer_present(request: Request) -> bool:
+    auth = request.headers.get("authorization") or ""
+    return auth.lower().startswith("bearer ") and bool(auth[7:].strip())

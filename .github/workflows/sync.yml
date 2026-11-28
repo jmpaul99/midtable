@@ -1,6 +1,11 @@
 # External cron against the hosted API (Cloud Run).
 # Secrets: API_URL = API origin only (e.g. https://midtable-api-….run.app);
 # the path /internal/sync-and-score is appended below. CRON_SECRET must match the API.
+#
+# Cloud Scheduler is the intended schedule (docs/cloud-scheduler.md).
+# Leave this schedule block until that job is verified. Re-enabling this
+# workflow in GitHub turns the cron back on. workflow_dispatch still posts
+# X-Cron-Secret for a manual run.
 name: Sync and score
 
 on:
