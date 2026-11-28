@@ -18,13 +18,21 @@ configure_logging(settings)
 settings.validate_runtime()
 logger.info(
     "startup app_env=%s log_level=%s mailjet_configured=%s "
-    "football_token_configured=%s auth_bypass=%s",
+    "football_token_configured=%s auth_bypass=%s scheduler_oidc=%s",
     settings.app_env,
     settings.log_level,
     settings.mailjet_configured,
     bool(settings.football_data_api_token.strip()),
     bool(settings.auth_bypass_email.strip()),
+    settings.scheduler_oidc_configured,
 )
+if bool(settings.scheduler_service_account.strip()) ^ bool(
+    settings.scheduler_oidc_audience.strip()
+):
+    logger.warning(
+        "scheduler oidc partially configured; set both "
+        "SCHEDULER_SERVICE_ACCOUNT and SCHEDULER_OIDC_AUDIENCE"
+    )
 
 _docs = "/docs" if settings.is_development else None
 _redoc = "/redoc" if settings.is_development else None

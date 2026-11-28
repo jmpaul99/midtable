@@ -22,7 +22,7 @@ Python **3.14+**, Node **26.5.0+**.
 - **Sync & scoring** — pull fixtures/results, recompute standings, match events, sync status
 - **Analytics** — standings, points-per-game, matchweeks, upsets, form, splits, highlights
 - **Admin** — manual bonuses, bonus types, ranking lists (FIFA catalog sync via Parse when `PARSE_API_KEY` is set)
-- **Cron** (all secured with `CRON_SECRET`):
+- **Cron** (Cloud Scheduler OIDC in production, or `CRON_SECRET` for manual and local calls):
   - `POST /internal/sync-and-score` — fixtures + scoring for active/drafting leagues
   - `POST /internal/draft-maintenance` — auto-open drafts / catch expired picks
   - `POST /internal/sync-fifa-rankings` — refresh FIFA ranking catalog (needs `PARSE_API_KEY`)
@@ -37,7 +37,9 @@ frontend/                Next.js app (+ Dockerfile for Cloud Run)
 supabase/                Postgres migrations (`migrations/001`–`023`) + email templates
 brand/                   Logos, fonts, brand guide, league-invite HTML
 scripts/                 Brand asset helpers (sync / font embed)
-.github/workflows/       CI, Cloud Run deploy, cron jobs
+infra/                   Cloud Scheduler setup (`cloud-scheduler.sh`)
+docs/                    Operator runbooks (`cloud-scheduler.md`)
+.github/workflows/       CI, Cloud Run deploy, manual cron (`workflow_dispatch`)
 compose.yaml             API + frontend containers (local; override adds API --reload)
 .env.example             Shared backend + frontend env template
 ```
@@ -70,7 +72,9 @@ Fill in values. Root `.env` is loaded by the backend; frontend reads `frontend/.
 | `SUPABASE_JWT_AUDIENCE` | Usually `authenticated` |
 | `FOOTBALL_DATA_API_TOKEN` | Provider token |
 | `PARSE_API_KEY` | Parse.bot key for FIFA ranking catalog (admin sync + `/internal/sync-fifa-rankings`; optional for core play) |
-| `CRON_SECRET` | Protects `/internal/*` (required non-default in production) |
+| `CRON_SECRET` | Protects `/internal/*` (required non-default in production). GitHub `workflow_dispatch` and worker self-invoke still send it. Cloud Scheduler does not. |
+| `SCHEDULER_SERVICE_ACCOUNT` | Service account email allowed to call the three scheduled `/internal` routes with a Google OIDC token. Empty disables that path. |
+| `SCHEDULER_OIDC_AUDIENCE` | Required `aud` for that token (`https://midtable-api/scheduler`). Empty disables that path. |
 | `INTERNAL_API_SECRET` | Shared by API + Next.js BFF for `/auth/email-status` (required non-default in production) |
 | `TURNSTILE_SECRET` | Cloudflare Turnstile secret key (required in production) |
 | `TURNSTILE_HOSTNAMES` | Frontend hostnames allowed by siteverify (no scheme; comma/space/semicolon separated) |
@@ -167,7 +171,14 @@ Frontend and API both deploy to **Google Cloud Run** via GitHub Actions (same GC
 
 Deploy: [`.github/workflows/deploy-backend.yml`](.github/workflows/deploy-backend.yml), [`.github/workflows/deploy-frontend.yml`](.github/workflows/deploy-frontend.yml).
 
-Cron: [`.github/workflows/sync.yml`](.github/workflows/sync.yml) (`/internal/sync-and-score`), [`.github/workflows/draft-maintenance.yml`](.github/workflows/draft-maintenance.yml) (`/internal/draft-maintenance`), [`.github/workflows/sync-fifa-rankings.yml`](.github/workflows/sync-fifa-rankings.yml) (`/internal/sync-fifa-rankings`).
+Scheduled jobs run on Cloud Scheduler, not GitHub Actions cron. Setup, verification, and rollback: [docs/cloud-scheduler.md](docs/cloud-scheduler.md).
+
+```bash
+bash infra/cloud-scheduler.sh            # create or update jobs; new jobs stay paused
+bash infra/cloud-scheduler.sh --dry-run  # print the gcloud commands
+```
+
+GitHub still has [sync](.github/workflows/sync.yml), [draft maintenance](.github/workflows/draft-maintenance.yml), and [FIFA rankings](.github/workflows/sync-fifa-rankings.yml) for `workflow_dispatch` (manual `X-Cron-Secret` POST). Their `schedule` blocks stay until the Cloud Scheduler jobs are verified. Do not re-enable those workflows in the GitHub UI before that; re-enabling turns the cron back on.
 
 #### What to set in GitHub
 
@@ -198,7 +209,8 @@ Settings → Secrets and variables → Actions.
 - `API_URL` → frontend build `NEXT_PUBLIC_API_URL` + frontend runtime `API_URL` (BFF) + cron base URL
 - `PUBLIC_APP_URL` → backend `PUBLIC_APP_URL` + `CORS_ORIGINS` + frontend `NEXT_PUBLIC_SITE_URL`
 - `SUPABASE_URL` → backend + frontend `NEXT_PUBLIC_SUPABASE_URL`
-- `CRON_SECRET` → backend + cron
+- `CRON_SECRET` → backend + GitHub `workflow_dispatch` (Cloud Scheduler does not use it)
+- `SCHEDULER_SERVICE_ACCOUNT` / `SCHEDULER_OIDC_AUDIENCE` → API env only, written by the backend deploy workflow from `GCP_PROJECT_ID` and `https://midtable-api/scheduler` (not GitHub secrets)
 - `INTERNAL_API_SECRET` → backend + frontend runtime (BFF → `/auth/email-status`)
 - `PARSE_API_KEY` → backend only (FIFA ranking sync; optional for core play)
 
@@ -214,7 +226,7 @@ Backend deploy runs `python -m app.scripts.run_migrations` with `DATABASE_URL` a
 4. Temporary `PUBLIC_APP_URL` (e.g. `https://example.com`) → deploy **backend** → copy API origin → set `API_URL`.
 5. Deploy **frontend** → copy frontend origin → set `PUBLIC_APP_URL` to that origin → update `TURNSTILE_HOSTNAMES` to match → redeploy backend and frontend.
 6. Supabase Auth redirects: `{frontend-origin}`, `{frontend-origin}/auth/callback`.
-7. Confirm cron secrets (`API_URL` + `CRON_SECRET`); run Sync and score / Draft maintenance / Sync FIFA rankings via `workflow_dispatch` as needed.
+7. Confirm cron secrets (`API_URL` + `CRON_SECRET`). After this revision is deployed, run [Cloud Scheduler setup](docs/cloud-scheduler.md). Manual runs stay on `workflow_dispatch` with `X-Cron-Secret`.
 
 Local smoke tests:
 
@@ -251,7 +263,7 @@ docker run --rm -p 3000:3000 \
 5. Create a league from a template, invite managers, bootstrap teams, open the draft.
 6. Sync fixtures when the season is live; standings and stats update from scored results.
 
-Internal cron endpoints (same `X-Cron-Secret` header):
+Internal cron endpoints. Local and GitHub manual runs use `X-Cron-Secret`. Cloud Scheduler uses a Google OIDC bearer token instead (see [docs/cloud-scheduler.md](docs/cloud-scheduler.md)):
 
 ```bash
 curl -X POST http://localhost:8000/internal/sync-and-score \
